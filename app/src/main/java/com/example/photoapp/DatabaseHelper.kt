@@ -9,15 +9,20 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
 
     companion object {
         private const val DATABASE_NAME = "journal.db"
-        private const val DATABASE_VERSION = 1
+        private const val DATABASE_VERSION = 2
         private const val TABLE_MEMORIES = "memories"
+        private const val KEY_ID = "id"
+        private const val KEY_TITLE = "title"
+        private const val KEY_DESC = "description"
+        private const val KEY_IMAGE_URI = "image_uri"
     }
 
     override fun onCreate(db: SQLiteDatabase) {
         val createTable = ("CREATE TABLE " + TABLE_MEMORIES + " (" +
-                "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
-                "title TEXT, " +
-                "description TEXT)")
+                "$KEY_ID INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                "$KEY_TITLE TEXT, " +
+                "$KEY_DESC TEXT, " +
+                "$KEY_IMAGE_URI TEXT)")
         db.execSQL(createTable)
     }
 
@@ -26,28 +31,30 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
         onCreate(db)
     }
 
-    // Insert new memory record
-    fun addMemory(title: String, description: String): Boolean {
+    // Insert new memory record with optional image URI string
+    fun addMemory(title: String, description: String, imageUri: String?): Boolean {
         val db = this.writableDatabase
         val cv = ContentValues().apply {
-            put("title", title)
-            put("description", description)
+            put(KEY_TITLE, title)
+            put(KEY_DESC, description)
+            put(KEY_IMAGE_URI, imageUri ?: "")
         }
         val result = db.insert(TABLE_MEMORIES, null, cv)
         return result != -1L
     }
 
-    // Fetch all memory records
+    // Fetch all memory records formatted for the list view
     fun getAllMemories(): ArrayList<String> {
         val list = ArrayList<String>()
         val db = this.readableDatabase
-        val cursor = db.rawQuery("SELECT * FROM $TABLE_MEMORIES", null)
+        val cursor = db.rawQuery("SELECT * FROM $TABLE_MEMORIES ORDER BY $KEY_ID DESC", null)
 
         if (cursor.moveToFirst()) {
             do {
-                val title = cursor.getString(1)
-                val desc = cursor.getString(2)
-                list.add("$title: $desc")
+                val title = cursor.getString(cursor.getColumnIndexOrThrow(KEY_TITLE))
+                val desc = cursor.getString(cursor.getColumnIndexOrThrow(KEY_DESC))
+                val hasPhoto = if (cursor.getString(cursor.getColumnIndexOrThrow(KEY_IMAGE_URI)).isNotEmpty()) " 📷" else ""
+                list.add("$title$hasPhoto\n$desc")
             } while (cursor.moveToNext())
         }
         cursor.close()
