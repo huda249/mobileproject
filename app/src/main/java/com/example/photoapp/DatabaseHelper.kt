@@ -9,14 +9,16 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
 
     companion object {
         private const val DATABASE_NAME = "journal.db"
-        // Incremented the database version to 3 to trigger the onUpgrade method and create the new users table
-        private const val DATABASE_VERSION = 3
+        // Database version increased to 4 to add latitude and longitude
+        private const val DATABASE_VERSION = 4
 
         private const val TABLE_MEMORIES = "memories"
         private const val KEY_ID = "id"
         private const val KEY_TITLE = "title"
         private const val KEY_DESC = "description"
         private const val KEY_IMAGE_URI = "image_uri"
+        private const val KEY_LATITUDE = "latitude"
+        private const val KEY_LONGITUDE = "longitude"
 
         // Constants for the new users table
         private const val TABLE_USERS = "users"
@@ -30,7 +32,9 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
                 "$KEY_ID INTEGER PRIMARY KEY AUTOINCREMENT, " +
                 "$KEY_TITLE TEXT, " +
                 "$KEY_DESC TEXT, " +
-                "$KEY_IMAGE_URI TEXT)")
+                "$KEY_IMAGE_URI TEXT, "+
+                "$KEY_LATITUDE REAL, " +
+                "$KEY_LONGITUDE REAL)")
         db.execSQL(createMemoriesTable)
 
         // Execute the SQL command to create the users table for authentication
@@ -50,12 +54,19 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
     }
 
     // Insert new memory record with optional image URI string
-    fun addMemory(title: String, description: String, imageUri: String?): Boolean {
-        val db = this.writableDatabase
+    fun addMemory(
+        title: String,
+        description: String,
+        imageUri: String?,
+        latitude: Double,
+        longitude: Double
+    ): Boolean {        val db = this.writableDatabase
         val cv = ContentValues().apply {
             put(KEY_TITLE, title)
             put(KEY_DESC, description)
             put(KEY_IMAGE_URI, imageUri ?: "")
+            put(KEY_LATITUDE, latitude)
+            put(KEY_LONGITUDE, longitude)
         }
         val result = db.insert(TABLE_MEMORIES, null, cv)
         return result != -1L
