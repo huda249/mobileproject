@@ -15,12 +15,17 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.IntentCompat
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.app.ActivityCompat
+import com.google.android.gms.location.LocationServices
 
 class PhotoJournal : AppCompatActivity() {
 
     private lateinit var dbHelper: DatabaseHelper
     private lateinit var ivMemoryPhoto: ImageView
     private lateinit var lvMemories: ListView
+    private lateinit var fusedLocationClient: com.google.android.gms.location.FusedLocationProviderClient
 
     private var selectedImageUri: String? = null
 
@@ -71,6 +76,7 @@ class PhotoJournal : AppCompatActivity() {
 
         // Connect to SQLite database
         dbHelper = DatabaseHelper(this)
+        fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
 
 
         // -------------------------
@@ -145,50 +151,74 @@ class PhotoJournal : AppCompatActivity() {
             val title = etTitle.text.toString()
             val desc = etDesc.text.toString()
 
-
             if (title.isNotEmpty() && desc.isNotEmpty()) {
 
-                val inserted =
-                    dbHelper.addMemory(
-                        title,
-                        desc,
-                        selectedImageUri
+                if (ActivityCompat.checkSelfPermission(
+                        this,
+                        Manifest.permission.ACCESS_FINE_LOCATION
+                    ) != PackageManager.PERMISSION_GRANTED
+                ) {
+
+                    ActivityCompat.requestPermissions(
+                        this,
+                        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION),
+                        100
                     )
 
+                    return@setOnClickListener
+                }
 
-                if (inserted) {
+                fusedLocationClient.lastLocation.addOnSuccessListener { location ->
 
-                    Toast.makeText(
-                        this,
-                        "Memory Saved!",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    if (location != null) {
 
+                        val latitude = location.latitude
+                        val longitude = location.longitude
 
-                    // Clear fields
-                    etTitle.text.clear()
-                    etDesc.text.clear()
+                        val inserted = dbHelper.addMemory(
+                            title,
+                            desc,
+                            selectedImageUri,
+                            latitude,
+                            longitude
+                        )
 
+                        if (inserted) {
 
-                    // Reset image
-                    ivMemoryPhoto.setImageResource(
-                        android.R.drawable.ic_menu_camera
-                    )
+                            Toast.makeText(
+                                this,
+                                "Memory Saved!",
+                                Toast.LENGTH_SHORT
+                            ).show()
 
+                            etTitle.text.clear()
+                            etDesc.text.clear()
 
-                    selectedImageUri = null
+                            ivMemoryPhoto.setImageResource(
+                                android.R.drawable.ic_menu_camera
+                            )
 
+                            selectedImageUri = null
 
-                    // Refresh memories list
-                    loadMemories()
+                            loadMemories()
 
-                } else {
+                        } else {
 
-                    Toast.makeText(
-                        this,
-                        "Failed to save memory",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                            Toast.makeText(
+                                this,
+                                "Failed to save memory",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+
+                    } else {
+
+                        Toast.makeText(
+                            this,
+                            "Location not available",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
                 }
 
             } else {
