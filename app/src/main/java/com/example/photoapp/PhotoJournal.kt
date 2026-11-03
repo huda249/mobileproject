@@ -104,6 +104,9 @@ class PhotoJournal : AppCompatActivity() {
         val btnUploadPhoto =
             findViewById<Button>(R.id.btnUploadPhoto)
 
+        val btnMap =
+            findViewById<Button>(R.id.btnMap)
+
 
         // -------------------------
         // LOAD EXISTING MEMORIES
@@ -141,6 +144,14 @@ class PhotoJournal : AppCompatActivity() {
             )
         }
 
+        // -------------------------
+        // OPEN MAP
+        // -------------------------
+
+        btnMap.setOnClickListener {
+            val intent = Intent(this, MapsActivity::class.java)
+            startActivity(intent)
+        }
 
         // -------------------------
         // SAVE MEMORY

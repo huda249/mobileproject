@@ -89,6 +89,37 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
         cursor.close()
         return list
     }
+    fun getMemoryLocations(): ArrayList<String> {
+        val locations = ArrayList<String>()
+        val db = this.readableDatabase
+
+        val cursor = db.rawQuery(
+            "SELECT $KEY_TITLE, $KEY_LATITUDE, $KEY_LONGITUDE FROM $TABLE_MEMORIES",
+            null
+        )
+
+        if (cursor.moveToFirst()) {
+            do {
+                val title = cursor.getString(
+                    cursor.getColumnIndexOrThrow(KEY_TITLE)
+                )
+
+                val latitude = cursor.getDouble(
+                    cursor.getColumnIndexOrThrow(KEY_LATITUDE)
+                )
+
+                val longitude = cursor.getDouble(
+                    cursor.getColumnIndexOrThrow(KEY_LONGITUDE)
+                )
+
+                locations.add("$title,$latitude,$longitude")
+
+            } while (cursor.moveToNext())
+        }
+
+        cursor.close()
+        return locations
+    }
 
     // Insert a new user into the database (Signup functionality)
     fun addUser(email: String, password: String): Boolean {
