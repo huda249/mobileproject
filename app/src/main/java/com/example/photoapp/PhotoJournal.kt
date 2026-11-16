@@ -1,10 +1,11 @@
 package com.example.photoapp
 
+import android.Manifest
 import android.content.Intent
-import android.graphics.Bitmap
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
-import android.provider.MediaStore
+import android.os.Environment
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
@@ -14,251 +15,226 @@ import android.widget.Toast
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.IntentCompat
-import android.Manifest
-import android.content.pm.PackageManager
-import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationServices
+import java.io.File
+import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class PhotoJournal : AppCompatActivity() {
 
     private lateinit var dbHelper: DatabaseHelper
     private lateinit var ivMemoryPhoto: ImageView
     private lateinit var lvMemories: ListView
-    private lateinit var fusedLocationClient: com.google.android.gms.location.FusedLocationProviderClient
+    private lateinit var fusedLocationClient: FusedLocationProviderClient
 
     private var selectedImageUri: String? = null
+    private var tempCameraPhotoUri: Uri? = null
 
-
-    // CAMERA
-    // Opens camera and receives the photo that was taken
+    // 1. FULL-RESOLUTION CAMERA LAUNCHER
     private val takePhotoLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-
-        if (result.resultCode == RESULT_OK) {
-
-            val imageBitmap =
-                result.data?.extras?.get("data") as? Bitmap
-
-            if (imageBitmap != null) {
-
-                ivMemoryPhoto.setImageBitmap(imageBitmap)
-
-                selectedImageUri = "camera_captured_temp"
-            }
+        ActivityResultContracts.TakePicture()
+    ) { success: Boolean ->
+        if (success && tempCameraPhotoUri != null) {
+            ivMemoryPhoto.setImageURI(tempCameraPhotoUri)
+            selectedImageUri = tempCameraPhotoUri.toString()
+        } else {
+            Toast.makeText(this, "Photo capture canceled", Toast.LENGTH_SHORT).show()
         }
     }
 
+    // 2. RUNTIME CAMERA PERMISSION LAUNCHER
+    private val requestCameraPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { isGranted: Boolean ->
+        if (isGranted) {
+            launchCamera()
+        } else {
+            Toast.makeText(this, "Camera permission is required to take photos", Toast.LENGTH_SHORT).show()
+        }
+    }
 
-    // GALLERY
-    // Allows user to select an image from their device
+    // 3. GALLERY PICKER LAUNCHER (With permanent internal copy)
     private val uploadPhotoLauncher = registerForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
-
         if (uri != null) {
-
-            ivMemoryPhoto.setImageURI(uri)
-
-            selectedImageUri = uri.toString()
-        }
-    }
-
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-
-        // IMPORTANT:
-        // This is now the Photo Journal XML
-        setContentView(R.layout.activity_photo_journal)
-
-
-        // Connect to SQLite database
-        dbHelper = DatabaseHelper(this)
-        fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
-
-
-        // -------------------------
-        // FIND VIEWS
-        // -------------------------
-
-        val etTitle =
-            findViewById<EditText>(R.id.etTitle)
-
-        val etDesc =
-            findViewById<EditText>(R.id.etDesc)
-
-        val btnSave =
-            findViewById<Button>(R.id.btnSave)
-
-        lvMemories =
-            findViewById(R.id.lvMemories)
-
-        ivMemoryPhoto =
-            findViewById(R.id.ivMemoryPhoto)
-
-        val btnTakePhoto =
-            findViewById<Button>(R.id.btnTakePhoto)
-
-        val btnUploadPhoto =
-            findViewById<Button>(R.id.btnUploadPhoto)
-
-        val btnMap =
-            findViewById<Button>(R.id.btnMap)
-
-
-        // -------------------------
-        // LOAD EXISTING MEMORIES
-        // -------------------------
-
-        loadMemories()
-
-
-        // -------------------------
-        // TAKE PHOTO
-        // -------------------------
-
-        btnTakePhoto.setOnClickListener {
-
-            val cameraIntent =
-                Intent(MediaStore.ACTION_IMAGE_CAPTURE)
-
-            takePhotoLauncher.launch(cameraIntent)
-        }
-
-
-        // -------------------------
-        // UPLOAD PHOTO
-        // -------------------------
-
-        btnUploadPhoto.setOnClickListener {
-
-            uploadPhotoLauncher.launch(
-
-                PickVisualMediaRequest(
-                    ActivityResultContracts
-                        .PickVisualMedia
-                        .ImageOnly
-                )
-            )
-        }
-
-        // -------------------------
-        // OPEN MAP
-        // -------------------------
-
-        btnMap.setOnClickListener {
-            val intent = Intent(this, MapsActivity::class.java)
-            startActivity(intent)
-        }
-
-        // -------------------------
-        // SAVE MEMORY
-        // -------------------------
-
-        btnSave.setOnClickListener {
-
-            val title = etTitle.text.toString()
-            val desc = etDesc.text.toString()
-
-            if (title.isNotEmpty() && desc.isNotEmpty()) {
-
-                if (ActivityCompat.checkSelfPermission(
-                        this,
-                        Manifest.permission.ACCESS_FINE_LOCATION
-                    ) != PackageManager.PERMISSION_GRANTED
-                ) {
-
-                    ActivityCompat.requestPermissions(
-                        this,
-                        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION),
-                        100
-                    )
-
-                    return@setOnClickListener
-                }
-
-                fusedLocationClient.lastLocation.addOnSuccessListener { location ->
-
-                    if (location != null) {
-
-                        val latitude = location.latitude
-                        val longitude = location.longitude
-
-                        val inserted = dbHelper.addMemory(
-                            title,
-                            desc,
-                            selectedImageUri,
-                            latitude,
-                            longitude
-                        )
-
-                        if (inserted) {
-
-                            Toast.makeText(
-                                this,
-                                "Memory Saved!",
-                                Toast.LENGTH_SHORT
-                            ).show()
-
-                            etTitle.text.clear()
-                            etDesc.text.clear()
-
-                            ivMemoryPhoto.setImageResource(
-                                android.R.drawable.ic_menu_camera
-                            )
-
-                            selectedImageUri = null
-
-                            loadMemories()
-
-                        } else {
-
-                            Toast.makeText(
-                                this,
-                                "Failed to save memory",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-
-                    } else {
-
-                        Toast.makeText(
-                            this,
-                            "Location not available",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                }
-
+            val savedLocalUri = copyUriToInternalStorage(uri)
+            if (savedLocalUri != null) {
+                ivMemoryPhoto.setImageURI(savedLocalUri)
+                selectedImageUri = savedLocalUri.toString()
             } else {
-
-                Toast.makeText(
-                    this,
-                    "Please fill out all fields",
-                    Toast.LENGTH_SHORT
-                ).show()
+                Toast.makeText(this, "Failed to load selected image", Toast.LENGTH_SHORT).show()
             }
         }
     }
 
+    // 4. RUNTIME LOCATION PERMISSION LAUNCHER
+    private val requestLocationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { isGranted: Boolean ->
+        if (isGranted) {
+            Toast.makeText(this, "Location granted! Tap Save Entry again.", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(this, "Location permission denied. Saving with default coordinates (0.0, 0.0).", Toast.LENGTH_LONG).show()
+        }
+    }
 
-    // -------------------------
-    // LOAD MEMORIES FROM DATABASE
-    // -------------------------
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_photo_journal)
+
+        dbHelper = DatabaseHelper(this)
+        fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
+
+        val etTitle = findViewById<EditText>(R.id.etTitle)
+        val etDesc = findViewById<EditText>(R.id.etDesc)
+        val btnSave = findViewById<Button>(R.id.btnSave)
+        lvMemories = findViewById(R.id.lvMemories)
+        ivMemoryPhoto = findViewById(R.id.ivMemoryPhoto)
+        val btnTakePhoto = findViewById<Button>(R.id.btnTakePhoto)
+        val btnUploadPhoto = findViewById<Button>(R.id.btnUploadPhoto)
+        val btnMap = findViewById<Button>(R.id.btnMap)
+
+        loadMemories()
+
+        // TAKE PHOTO (Checks Runtime Permission First)
+        btnTakePhoto.setOnClickListener {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                launchCamera()
+            } else {
+                requestCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            }
+        }
+
+        // UPLOAD PHOTO (System Photo Picker requires no storage permission on Android 13+)
+        btnUploadPhoto.setOnClickListener {
+            uploadPhotoLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        }
+
+        // OPEN MAP
+        btnMap.setOnClickListener {
+            startActivity(Intent(this, MapsActivity::class.java))
+        }
+
+        // SAVE MEMORY (With Full Input Validation)
+        btnSave.setOnClickListener {
+            val title = etTitle.text.toString().trim()
+            val desc = etDesc.text.toString().trim()
+
+            // 1. Validate Title
+            if (title.isEmpty()) {
+                etTitle.error = "Memory title is required"
+                etTitle.requestFocus()
+                return@setOnClickListener
+            }
+            if (title.length < 2) {
+                etTitle.error = "Title must be at least 2 characters"
+                etTitle.requestFocus()
+                return@setOnClickListener
+            }
+
+            // 2. Validate Description
+            if (desc.isEmpty()) {
+                etDesc.error = "Description is required"
+                etDesc.requestFocus()
+                return@setOnClickListener
+            }
+
+
+
+            // 3. Validate Location Permission
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                requestLocationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                return@setOnClickListener
+            }
+
+            fusedLocationClient.lastLocation.addOnSuccessListener { location ->
+                val latitude = location?.latitude ?: 0.0
+                val longitude = location?.longitude ?: 0.0
+
+                val inserted = dbHelper.addMemory(
+                    title,
+                    desc,
+                    selectedImageUri,
+                    latitude,
+                    longitude
+                )
+
+                if (inserted) {
+                    Toast.makeText(this, "Memory Saved!", Toast.LENGTH_SHORT).show()
+                    etTitle.text.clear()
+                    etDesc.text.clear()
+                    etTitle.error = null
+                    etDesc.error = null
+                    ivMemoryPhoto.setImageResource(android.R.drawable.ic_menu_camera)
+                    selectedImageUri = null
+                    loadMemories()
+                } else {
+                    Toast.makeText(this, "Failed to save memory", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    private fun launchCamera() {
+        val photoFile = createImageFile()
+        if (photoFile != null) {
+            val uri = FileProvider.getUriForFile(
+                this,
+                "${packageName}.fileprovider",
+                photoFile
+            )
+            tempCameraPhotoUri = uri
+            takePhotoLauncher.launch(uri)
+        } else {
+            Toast.makeText(this, "Error creating image file", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun createImageFile(): File? {
+        return try {
+            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+            val storageDir = getExternalFilesDir(Environment.DIRECTORY_PICTURES)
+            File.createTempFile("JPEG_${timeStamp}_", ".jpg", storageDir)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
+    private fun copyUriToInternalStorage(uri: Uri): Uri? {
+        return try {
+            val inputStream = contentResolver.openInputStream(uri)
+            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+            val file = File(filesDir, "uploaded_${timeStamp}.jpg")
+            val outputStream = FileOutputStream(file)
+
+            inputStream?.use { input ->
+                outputStream.use { output ->
+                    input.copyTo(output)
+                }
+            }
+            Uri.fromFile(file)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
 
     private fun loadMemories() {
-
-        val memoryList =
-            dbHelper.getAllMemories()
-
+        val memoryList = dbHelper.getAllMemories()
         val adapter = ArrayAdapter(
             this,
             android.R.layout.simple_list_item_1,
             memoryList
         )
-
         lvMemories.adapter = adapter
     }
 }
