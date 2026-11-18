@@ -73,17 +73,48 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
     }
 
     // Fetch all memory records formatted for the list view
-    fun getAllMemories(): ArrayList<String> {
-        val list = ArrayList<String>()
+    fun getAllMemories(): ArrayList<Memory> {
+        val list = ArrayList<Memory>()
         val db = this.readableDatabase
         val cursor = db.rawQuery("SELECT * FROM $TABLE_MEMORIES ORDER BY $KEY_ID DESC", null)
 
         if (cursor.moveToFirst()) {
             do {
-                val title = cursor.getString(cursor.getColumnIndexOrThrow(KEY_TITLE))
-                val desc = cursor.getString(cursor.getColumnIndexOrThrow(KEY_DESC))
-                val hasPhoto = if (cursor.getString(cursor.getColumnIndexOrThrow(KEY_IMAGE_URI)).isNotEmpty()) "  " else ""
-                list.add("$title$hasPhoto\n$desc")
+                val id = cursor.getInt(
+                    cursor.getColumnIndexOrThrow(KEY_ID)
+                )
+
+                val title = cursor.getString(
+                    cursor.getColumnIndexOrThrow(KEY_TITLE)
+                )
+
+                val description = cursor.getString(
+                    cursor.getColumnIndexOrThrow(KEY_DESC)
+                )
+
+                val imageUri = cursor.getString(
+                    cursor.getColumnIndexOrThrow(KEY_IMAGE_URI)
+                )
+
+                val latitude = cursor.getDouble(
+                    cursor.getColumnIndexOrThrow(KEY_LATITUDE)
+                )
+
+                val longitude = cursor.getDouble(
+                    cursor.getColumnIndexOrThrow(KEY_LONGITUDE)
+                )
+
+                val memory = Memory(
+                    id = id,
+                    title = title,
+                    description = description,
+                    imageUri = imageUri,
+                    latitude = latitude,
+                    longitude = longitude
+                )
+
+                list.add(memory)
+
             } while (cursor.moveToNext())
         }
         cursor.close()

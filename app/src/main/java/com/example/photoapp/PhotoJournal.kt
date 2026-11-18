@@ -7,11 +7,15 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
 import android.widget.ArrayAdapter
+import android.widget.ListView
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
-import android.widget.ListView
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import android.widget.Toast
+import android.view.View
+import android.widget.TextView
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -29,9 +33,10 @@ class PhotoJournal : AppCompatActivity() {
 
     private lateinit var dbHelper: DatabaseHelper
     private lateinit var ivMemoryPhoto: ImageView
-    private lateinit var lvMemories: ListView
+    private lateinit var rvMemories: RecyclerView
     private lateinit var fusedLocationClient: FusedLocationProviderClient
 
+    private lateinit var tvEmptyState: TextView
     private var selectedImageUri: String? = null
     private var tempCameraPhotoUri: Uri? = null
 
@@ -94,7 +99,9 @@ class PhotoJournal : AppCompatActivity() {
         val etTitle = findViewById<EditText>(R.id.etTitle)
         val etDesc = findViewById<EditText>(R.id.etDesc)
         val btnSave = findViewById<Button>(R.id.btnSave)
-        lvMemories = findViewById(R.id.lvMemories)
+        rvMemories = findViewById(R.id.rvMemories)
+        rvMemories.layoutManager = LinearLayoutManager(this)
+        tvEmptyState = findViewById(R.id.tvEmptyState)
         ivMemoryPhoto = findViewById(R.id.ivMemoryPhoto)
         val btnTakePhoto = findViewById<Button>(R.id.btnTakePhoto)
         val btnUploadPhoto = findViewById<Button>(R.id.btnUploadPhoto)
@@ -230,11 +237,14 @@ class PhotoJournal : AppCompatActivity() {
 
     private fun loadMemories() {
         val memoryList = dbHelper.getAllMemories()
-        val adapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_list_item_1,
-            memoryList
-        )
-        lvMemories.adapter = adapter
+        if (memoryList.isEmpty()) {
+            rvMemories.visibility = View.GONE
+            tvEmptyState.visibility = View.VISIBLE
+        } else {
+            rvMemories.visibility = View.VISIBLE
+            tvEmptyState.visibility = View.GONE
+            val adapter = MemoryAdapter(memoryList)
+            rvMemories.adapter = adapter
+        }
     }
 }

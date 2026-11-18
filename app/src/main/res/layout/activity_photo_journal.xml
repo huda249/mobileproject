@@ -171,12 +171,23 @@
             android:textStyle="bold" />
 
 
-        <ListView
-            android:id="@+id/lvMemories"
+        <TextView
+            android:id="@+id/tvEmptyState"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:padding="24dp"
+            android:text="No memories yet. Add your first memory above!"
+            android:textColor="#6C757D"
+            android:textSize="16sp"
+            android:visibility="gone" />
+
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/rvMemories"
             android:layout_width="match_parent"
             android:layout_height="350dp"
-            android:divider="@null"
-            android:dividerHeight="8dp" />
+            android:nestedScrollingEnabled="false" />
 
     </LinearLayout>
 
