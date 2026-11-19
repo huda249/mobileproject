@@ -154,38 +154,40 @@ class PhotoJournal : AppCompatActivity() {
                 return@setOnClickListener
             }
 
-
-
             // 3. Validate Location Permission
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
                 requestLocationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
                 return@setOnClickListener
             }
 
-            fusedLocationClient.lastLocation.addOnSuccessListener { location ->
-                val latitude = location?.latitude ?: 0.0
-                val longitude = location?.longitude ?: 0.0
+            try {
+                fusedLocationClient.lastLocation.addOnSuccessListener { location ->
+                    val latitude = location?.latitude ?: 0.0
+                    val longitude = location?.longitude ?: 0.0
 
-                val inserted = dbHelper.addMemory(
-                    title,
-                    desc,
-                    selectedImageUri,
-                    latitude,
-                    longitude
-                )
+                    val inserted = dbHelper.addMemory(
+                        title,
+                        desc,
+                        selectedImageUri,
+                        latitude,
+                        longitude
+                    )
 
-                if (inserted) {
-                    Toast.makeText(this, "Memory Saved!", Toast.LENGTH_SHORT).show()
-                    etTitle.text.clear()
-                    etDesc.text.clear()
-                    etTitle.error = null
-                    etDesc.error = null
-                    ivMemoryPhoto.setImageResource(android.R.drawable.ic_menu_camera)
-                    selectedImageUri = null
-                    loadMemories()
-                } else {
-                    Toast.makeText(this, "Failed to save memory", Toast.LENGTH_SHORT).show()
+                    if (inserted) {
+                        Toast.makeText(this, "Memory Saved!", Toast.LENGTH_SHORT).show()
+                        etTitle.text.clear()
+                        etDesc.text.clear()
+                        etTitle.error = null
+                        etDesc.error = null
+                        ivMemoryPhoto.setImageResource(android.R.drawable.ic_menu_camera)
+                        selectedImageUri = null
+                        loadMemories()
+                    } else {
+                        Toast.makeText(this, "Failed to save memory", Toast.LENGTH_SHORT).show()
+                    }
                 }
+            } catch (e: SecurityException) {
+                e.printStackTrace()
             }
         }
     }
@@ -245,6 +247,38 @@ class PhotoJournal : AppCompatActivity() {
             tvEmptyState.visibility = View.GONE
             val adapter = MemoryAdapter(memoryList)
             rvMemories.adapter = adapter
+        }
+    }
+
+    // SCREEN ROTATION - Burhan
+
+    // 1. Right before the screen flips and restarts, save our photo links so we don't lose them.
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+
+        // Save the link for the photo we picked from the gallery
+        outState.putString("SELECTED_IMAGE_URI", selectedImageUri)
+
+        // Save the link for the photo we just took with the camera
+        outState.putString("TEMP_CAMERA_URI", tempCameraPhotoUri?.toString())
+    }
+
+    // 2. When the screen wakes back up after flipping, get our saved links back.
+    override fun onRestoreInstanceState(savedInstanceState: Bundle) {
+        super.onRestoreInstanceState(savedInstanceState)
+
+        // Grab the saved text links from the bundle
+        selectedImageUri = savedInstanceState.getString("SELECTED_IMAGE_URI")
+        val tempCameraStr = savedInstanceState.getString("TEMP_CAMERA_URI")
+
+        // If we saved a camera photo, turn the text back into a real Android link (URI)
+        if (tempCameraStr != null) {
+            tempCameraPhotoUri = Uri.parse(tempCameraStr)
+        }
+
+        // If we have a photo link, put the picture back into the image box on the screen!
+        selectedImageUri?.let {
+            ivMemoryPhoto.setImageURI(Uri.parse(it))
         }
     }
 }
