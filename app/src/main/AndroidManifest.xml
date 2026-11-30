@@ -5,9 +5,16 @@
         android:name="android.hardware.camera"
         android:required="false" />
 
+    <!-- Microphone for recording voice notes (app still installs on devices without one) -->
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
+
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Needed to record voice notes -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <application
         android:allowBackup="true"
@@ -47,6 +54,11 @@
 
         <activity
             android:name=".MapsActivity"
+            android:exported="false" />
+
+        <!-- Detail screen that plays a memory's video and voice note -->
+        <activity
+            android:name=".MemoryDetailActivity"
             android:exported="false" />
     </application>
 </manifest>

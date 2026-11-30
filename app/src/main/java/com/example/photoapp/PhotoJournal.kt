@@ -3,8 +3,10 @@ package com.example.photoapp
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
 import android.os.Environment
 import android.widget.ArrayAdapter
 import android.widget.ListView
@@ -16,6 +18,7 @@ import androidx.recyclerview.widget.RecyclerView
 import android.widget.Toast
 import android.view.View
 import android.widget.TextView
+import android.widget.VideoView
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -39,6 +42,20 @@ class PhotoJournal : AppCompatActivity() {
     private lateinit var tvEmptyState: TextView
     private var selectedImageUri: String? = null
     private var tempCameraPhotoUri: Uri? = null
+    // Attached video and voice note for the memory being created
+    private var selectedVideoUri: String? = null
+    private var audioPath: String? = null
+    // Label that shows whether a video or voice note is attached
+    private lateinit var tvAttachments: TextView
+    // Where the camera app saves a video while recording
+    private var tempVideoUri: Uri? = null
+    // Camera action (photo or video) to run once camera permission is granted
+    private var afterCameraPermission: (() -> Unit)? = null
+    // Player that previews the attached video before saving
+    private lateinit var vvVideoPreview: VideoView
+    // Voice note button and the recorder (null when not recording)
+    private lateinit var btnRecordAudio: Button
+    private var recorder: MediaRecorder? = null
 
     // 1. FULL-RESOLUTION CAMERA LAUNCHER
     private val takePhotoLauncher = registerForActivityResult(
@@ -57,10 +74,12 @@ class PhotoJournal : AppCompatActivity() {
         ActivityResultContracts.RequestPermission()
     ) { isGranted: Boolean ->
         if (isGranted) {
-            launchCamera()
+            // Run whichever camera action (photo or video) asked for permission
+            afterCameraPermission?.invoke()
         } else {
             Toast.makeText(this, "Camera permission is required to take photos", Toast.LENGTH_SHORT).show()
         }
+        afterCameraPermission = null
     }
 
     // 3. GALLERY PICKER LAUNCHER (With permanent internal copy)
@@ -89,6 +108,46 @@ class PhotoJournal : AppCompatActivity() {
         }
     }
 
+    // 5. VIDEO CAMERA LAUNCHER (records a video with the camera app)
+    private val recordVideoLauncher = registerForActivityResult(
+        ActivityResultContracts.CaptureVideo()
+    ) { success: Boolean ->
+        if (success && tempVideoUri != null) {
+            selectedVideoUri = tempVideoUri.toString()
+            updateAttachmentStatus()
+            showVideoPreview()
+        } else {
+            Toast.makeText(this, "Video recording canceled", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // 6. VIDEO PICKER LAUNCHER (copies the chosen video into app storage)
+    private val pickVideoLauncher = registerForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val savedLocalUri = copyUriToInternalStorage(uri, "mp4")
+            if (savedLocalUri != null) {
+                selectedVideoUri = savedLocalUri.toString()
+                updateAttachmentStatus()
+                showVideoPreview()
+            } else {
+                Toast.makeText(this, "Failed to load selected video", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    // 7. RUNTIME MICROPHONE PERMISSION LAUNCHER (starts recording once granted)
+    private val requestMicPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { isGranted: Boolean ->
+        if (isGranted) {
+            toggleRecording()
+        } else {
+            Toast.makeText(this, "Microphone permission is required to record voice notes", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_photo_journal)
@@ -106,6 +165,13 @@ class PhotoJournal : AppCompatActivity() {
         val btnTakePhoto = findViewById<Button>(R.id.btnTakePhoto)
         val btnUploadPhoto = findViewById<Button>(R.id.btnUploadPhoto)
         val btnMap = findViewById<Button>(R.id.btnMap)
+        // Video buttons and attachment label
+        tvAttachments = findViewById(R.id.tvAttachments)
+        val btnRecordVideo = findViewById<Button>(R.id.btnRecordVideo)
+        val btnPickVideo = findViewById<Button>(R.id.btnPickVideo)
+        vvVideoPreview = findViewById(R.id.vvVideoPreview)
+        // Voice note button
+        btnRecordAudio = findViewById(R.id.btnRecordAudio)
 
         loadMemories()
 
@@ -114,6 +180,8 @@ class PhotoJournal : AppCompatActivity() {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
                 launchCamera()
             } else {
+                // Take the photo once permission is granted
+                afterCameraPermission = { launchCamera() }
                 requestCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
             }
         }
@@ -125,6 +193,38 @@ class PhotoJournal : AppCompatActivity() {
             )
         }
 
+        // RECORD VIDEO (Checks Runtime Camera Permission First)
+        btnRecordVideo.setOnClickListener {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                launchVideoCamera()
+            } else {
+                // Record the video once permission is granted
+                afterCameraPermission = { launchVideoCamera() }
+                requestCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            }
+        }
+
+        // PICK VIDEO (System Photo Picker, videos only)
+        btnPickVideo.setOnClickListener {
+            pickVideoLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+            )
+        }
+
+        // VIDEO PREVIEW (tap to play or pause)
+        vvVideoPreview.setOnClickListener {
+            if (vvVideoPreview.isPlaying) vvVideoPreview.pause() else vvVideoPreview.start()
+        }
+
+        // RECORD VOICE NOTE (Checks Runtime Microphone Permission First, tap again to stop)
+        btnRecordAudio.setOnClickListener {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                toggleRecording()
+            } else {
+                requestMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+
         // OPEN MAP
         btnMap.setOnClickListener {
             startActivity(Intent(this, MapsActivity::class.java))
@@ -132,6 +232,9 @@ class PhotoJournal : AppCompatActivity() {
 
         // SAVE MEMORY (With Full Input Validation)
         btnSave.setOnClickListener {
+            // Stop a voice note that is still recording so it gets saved with this memory
+            if (recorder != null) stopRecording()
+
             val title = etTitle.text.toString().trim()
             val desc = etDesc.text.toString().trim()
 
@@ -169,6 +272,8 @@ class PhotoJournal : AppCompatActivity() {
                         title,
                         desc,
                         selectedImageUri,
+                        selectedVideoUri,
+                        audioPath,
                         latitude,
                         longitude
                     )
@@ -181,6 +286,13 @@ class PhotoJournal : AppCompatActivity() {
                         etDesc.error = null
                         ivMemoryPhoto.setImageResource(android.R.drawable.ic_menu_camera)
                         selectedImageUri = null
+                        // Clear the attached video and voice note for the next memory
+                        selectedVideoUri = null
+                        audioPath = null
+                        updateAttachmentStatus()
+                        // Hide the video preview until the next video is attached
+                        vvVideoPreview.stopPlayback()
+                        vvVideoPreview.visibility = View.GONE
                         loadMemories()
                     } else {
                         Toast.makeText(this, "Failed to save memory", Toast.LENGTH_SHORT).show()
@@ -218,11 +330,88 @@ class PhotoJournal : AppCompatActivity() {
         }
     }
 
-    private fun copyUriToInternalStorage(uri: Uri): Uri? {
+    // Opens the camera app in video mode and saves the recording to the app's Movies folder
+    private fun launchVideoCamera() {
+        try {
+            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+            val storageDir = getExternalFilesDir(Environment.DIRECTORY_MOVIES)
+            val videoFile = File.createTempFile("VID_${timeStamp}_", ".mp4", storageDir)
+            val uri = FileProvider.getUriForFile(
+                this,
+                "${packageName}.fileprovider",
+                videoFile
+            )
+            tempVideoUri = uri
+            recordVideoLauncher.launch(uri)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            Toast.makeText(this, "Error creating video file", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // Shows the attached video in the preview player (paused on the first frame)
+    private fun showVideoPreview() {
+        val videoUri = selectedVideoUri ?: return
+        vvVideoPreview.visibility = View.VISIBLE
+        vvVideoPreview.setVideoURI(Uri.parse(videoUri))
+        vvVideoPreview.setOnPreparedListener { vvVideoPreview.seekTo(1) }
+    }
+
+    // Starts recording if idle, stops if already recording
+    private fun toggleRecording() {
+        if (recorder == null) startRecording() else stopRecording()
+    }
+
+    // Records the microphone to an .m4a file in the app's private storage
+    private fun startRecording() {
+        val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+        val audioFile = File(filesDir, "voice_${timeStamp}.m4a")
+        try {
+            recorder = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(this)
+            else @Suppress("DEPRECATION") MediaRecorder()).apply {
+                setAudioSource(MediaRecorder.AudioSource.MIC)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setOutputFile(audioFile.absolutePath)
+                prepare()
+                start()
+            }
+            audioPath = audioFile.absolutePath
+            btnRecordAudio.text = "Stop Recording"
+            Toast.makeText(this, "Recording...", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            e.printStackTrace()
+            recorder?.release()
+            recorder = null
+            Toast.makeText(this, "Could not start recording", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // Stops recording and keeps the file (throws away clips that were too short to save)
+    private fun stopRecording() {
+        try {
+            recorder?.stop()
+        } catch (e: RuntimeException) {
+            audioPath = null
+        }
+        recorder?.release()
+        recorder = null
+        btnRecordAudio.text = "Record Voice Note"
+        updateAttachmentStatus()
+    }
+
+    // Stop recording if the user leaves the screen or rotates the phone mid-recording
+    override fun onStop() {
+        super.onStop()
+        if (recorder != null) stopRecording()
+    }
+
+    // extension lets this copy videos ("mp4") as well as photos ("jpg")
+    private fun copyUriToInternalStorage(uri: Uri, extension: String = "jpg"): Uri? {
         return try {
             val inputStream = contentResolver.openInputStream(uri)
             val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-            val file = File(filesDir, "uploaded_${timeStamp}.jpg")
+            val file = File(filesDir, "uploaded_${timeStamp}.$extension")
             val outputStream = FileOutputStream(file)
 
             inputStream?.use { input ->
@@ -245,9 +434,20 @@ class PhotoJournal : AppCompatActivity() {
         } else {
             rvMemories.visibility = View.VISIBLE
             tvEmptyState.visibility = View.GONE
-            val adapter = MemoryAdapter(memoryList)
+            // Tapping a memory opens the detail screen to play its video and voice note
+            val adapter = MemoryAdapter(memoryList) { memory ->
+                startActivity(Intent(this, MemoryDetailActivity::class.java).putExtra("MEMORY_ID", memory.id))
+            }
             rvMemories.adapter = adapter
         }
+    }
+
+    // Updates the label under the media buttons to show what is attached
+    private fun updateAttachmentStatus() {
+        val parts = mutableListOf<String>()
+        if (selectedVideoUri != null) parts.add("Video attached")
+        if (audioPath != null) parts.add("Voice note attached")
+        tvAttachments.text = if (parts.isEmpty()) "No video or voice note attached" else parts.joinToString(" | ")
     }
 
     // SCREEN ROTATION - Burhan
@@ -261,6 +461,11 @@ class PhotoJournal : AppCompatActivity() {
 
         // Save the link for the photo we just took with the camera
         outState.putString("TEMP_CAMERA_URI", tempCameraPhotoUri?.toString())
+
+        // Save the attached video, the video being recorded, and the voice note
+        outState.putString("SELECTED_VIDEO_URI", selectedVideoUri)
+        outState.putString("TEMP_VIDEO_URI", tempVideoUri?.toString())
+        outState.putString("AUDIO_PATH", audioPath)
     }
 
     // 2. When the screen wakes back up after flipping, get our saved links back.
@@ -280,5 +485,12 @@ class PhotoJournal : AppCompatActivity() {
         selectedImageUri?.let {
             ivMemoryPhoto.setImageURI(Uri.parse(it))
         }
+
+        // Restore the attached video and voice note, then refresh the label and video preview
+        selectedVideoUri = savedInstanceState.getString("SELECTED_VIDEO_URI")
+        savedInstanceState.getString("TEMP_VIDEO_URI")?.let { tempVideoUri = Uri.parse(it) }
+        audioPath = savedInstanceState.getString("AUDIO_PATH")
+        updateAttachmentStatus()
+        showVideoPreview()
     }
 }

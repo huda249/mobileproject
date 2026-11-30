@@ -9,8 +9,7 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
 
     companion object {
         private const val DATABASE_NAME = "journal.db"
-        // Database version increased to 4 to add latitude and longitude
-        private const val DATABASE_VERSION = 4
+        private const val DATABASE_VERSION = 5
 
         private const val TABLE_MEMORIES = "memories"
         private const val KEY_ID = "id"
@@ -19,6 +18,9 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
         private const val KEY_IMAGE_URI = "image_uri"
         private const val KEY_LATITUDE = "latitude"
         private const val KEY_LONGITUDE = "longitude"
+        // Columns for the attached video and voice note
+        private const val KEY_VIDEO_URI = "video_uri"
+        private const val KEY_AUDIO_PATH = "audio_path"
 
         // Constants for the new users table
         private const val TABLE_USERS = "users"
@@ -34,7 +36,10 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
                 "$KEY_DESC TEXT, " +
                 "$KEY_IMAGE_URI TEXT, "+
                 "$KEY_LATITUDE REAL, " +
-                "$KEY_LONGITUDE REAL)")
+                "$KEY_LONGITUDE REAL, " +
+                // Video URI and voice note file path
+                "$KEY_VIDEO_URI TEXT, " +
+                "$KEY_AUDIO_PATH TEXT)")
         db.execSQL(createMemoriesTable)
 
         // Execute the SQL command to create the users table for authentication
@@ -58,6 +63,9 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
         title: String,
         description: String,
         imageUri: String?,
+        // Optional video URI and voice note path (null if not attached)
+        videoUri: String?,
+        audioPath: String?,
         latitude: Double,
         longitude: Double
     ): Boolean {        val db = this.writableDatabase
@@ -65,6 +73,9 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
             put(KEY_TITLE, title)
             put(KEY_DESC, description)
             put(KEY_IMAGE_URI, imageUri ?: "")
+            // Save video and voice note (empty string if not attached)
+            put(KEY_VIDEO_URI, videoUri ?: "")
+            put(KEY_AUDIO_PATH, audioPath ?: "")
             put(KEY_LATITUDE, latitude)
             put(KEY_LONGITUDE, longitude)
         }
@@ -96,6 +107,15 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
                     cursor.getColumnIndexOrThrow(KEY_IMAGE_URI)
                 )
 
+                // Read the attached video and voice note
+                val videoUri = cursor.getString(
+                    cursor.getColumnIndexOrThrow(KEY_VIDEO_URI)
+                )
+
+                val audioPath = cursor.getString(
+                    cursor.getColumnIndexOrThrow(KEY_AUDIO_PATH)
+                )
+
                 val latitude = cursor.getDouble(
                     cursor.getColumnIndexOrThrow(KEY_LATITUDE)
                 )
@@ -109,6 +129,8 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
                     title = title,
                     description = description,
                     imageUri = imageUri,
+                    videoUri = videoUri,
+                    audioPath = audioPath,
                     latitude = latitude,
                     longitude = longitude
                 )
@@ -152,6 +174,33 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
         return locations
     }
 
+    // Fetch a single memory by its ID (used by the memory detail screen to play video and audio)
+    fun getMemoryById(id: Int): Memory? {
+        val db = this.readableDatabase
+        val cursor = db.rawQuery(
+            "SELECT * FROM $TABLE_MEMORIES WHERE $KEY_ID = ?",
+            arrayOf(id.toString())
+        )
+
+        var memory: Memory? = null
+
+        if (cursor.moveToFirst()) {
+            memory = Memory(
+                id = cursor.getInt(cursor.getColumnIndexOrThrow(KEY_ID)),
+                title = cursor.getString(cursor.getColumnIndexOrThrow(KEY_TITLE)),
+                description = cursor.getString(cursor.getColumnIndexOrThrow(KEY_DESC)),
+                imageUri = cursor.getString(cursor.getColumnIndexOrThrow(KEY_IMAGE_URI)),
+                videoUri = cursor.getString(cursor.getColumnIndexOrThrow(KEY_VIDEO_URI)),
+                audioPath = cursor.getString(cursor.getColumnIndexOrThrow(KEY_AUDIO_PATH)),
+                latitude = cursor.getDouble(cursor.getColumnIndexOrThrow(KEY_LATITUDE)),
+                longitude = cursor.getDouble(cursor.getColumnIndexOrThrow(KEY_LONGITUDE))
+            )
+        }
+
+        cursor.close()
+        return memory
+    }
+
     // Insert a new user into the database (Signup functionality)
     fun addUser(email: String, password: String): Boolean {
         val db = this.writableDatabase
@@ -177,3 +226,4 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
         return count > 0
     }
 }
+

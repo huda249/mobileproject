@@ -8,7 +8,8 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 
-class MemoryAdapter(private val memories: List<Memory>): RecyclerView.Adapter<MemoryAdapter.MemoryViewHolder>() {
+// onClick runs when a memory in the list is tapped (opens the detail screen)
+class MemoryAdapter(private val memories: List<Memory>, private val onClick: (Memory) -> Unit): RecyclerView.Adapter<MemoryAdapter.MemoryViewHolder>() {
 
     class MemoryViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         val imageView: ImageView = itemView.findViewById(R.id.ivItemPhoto)
@@ -33,6 +34,9 @@ class MemoryAdapter(private val memories: List<Memory>): RecyclerView.Adapter<Me
         } else {
             holder.imageView.setImageResource(android.R.drawable.ic_menu_gallery)
         }
+
+        // Tap a memory to open it
+        holder.itemView.setOnClickListener { onClick(memory) }
     }
 
     override fun getItemCount(): Int {
