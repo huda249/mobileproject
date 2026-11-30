@@ -3,8 +3,10 @@ package com.example.photoapp
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
 import android.os.Environment
 import android.widget.ArrayAdapter
 import android.widget.ListView
@@ -51,6 +53,9 @@ class PhotoJournal : AppCompatActivity() {
     private var afterCameraPermission: (() -> Unit)? = null
     // Player that previews the attached video before saving
     private lateinit var vvVideoPreview: VideoView
+    // Voice note button and the recorder (null when not recording)
+    private lateinit var btnRecordAudio: Button
+    private var recorder: MediaRecorder? = null
 
     // 1. FULL-RESOLUTION CAMERA LAUNCHER
     private val takePhotoLauncher = registerForActivityResult(
@@ -132,6 +137,17 @@ class PhotoJournal : AppCompatActivity() {
         }
     }
 
+    // 7. RUNTIME MICROPHONE PERMISSION LAUNCHER (starts recording once granted)
+    private val requestMicPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { isGranted: Boolean ->
+        if (isGranted) {
+            toggleRecording()
+        } else {
+            Toast.makeText(this, "Microphone permission is required to record voice notes", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_photo_journal)
@@ -154,6 +170,8 @@ class PhotoJournal : AppCompatActivity() {
         val btnRecordVideo = findViewById<Button>(R.id.btnRecordVideo)
         val btnPickVideo = findViewById<Button>(R.id.btnPickVideo)
         vvVideoPreview = findViewById(R.id.vvVideoPreview)
+        // Voice note button
+        btnRecordAudio = findViewById(R.id.btnRecordAudio)
 
         loadMemories()
 
@@ -198,6 +216,15 @@ class PhotoJournal : AppCompatActivity() {
             if (vvVideoPreview.isPlaying) vvVideoPreview.pause() else vvVideoPreview.start()
         }
 
+        // RECORD VOICE NOTE (Checks Runtime Microphone Permission First, tap again to stop)
+        btnRecordAudio.setOnClickListener {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                toggleRecording()
+            } else {
+                requestMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+
         // OPEN MAP
         btnMap.setOnClickListener {
             startActivity(Intent(this, MapsActivity::class.java))
@@ -205,6 +232,9 @@ class PhotoJournal : AppCompatActivity() {
 
         // SAVE MEMORY (With Full Input Validation)
         btnSave.setOnClickListener {
+            // Stop a voice note that is still recording so it gets saved with this memory
+            if (recorder != null) stopRecording()
+
             val title = etTitle.text.toString().trim()
             val desc = etDesc.text.toString().trim()
 
@@ -325,6 +355,55 @@ class PhotoJournal : AppCompatActivity() {
         vvVideoPreview.visibility = View.VISIBLE
         vvVideoPreview.setVideoURI(Uri.parse(videoUri))
         vvVideoPreview.setOnPreparedListener { vvVideoPreview.seekTo(1) }
+    }
+
+    // Starts recording if idle, stops if already recording
+    private fun toggleRecording() {
+        if (recorder == null) startRecording() else stopRecording()
+    }
+
+    // Records the microphone to an .m4a file in the app's private storage
+    private fun startRecording() {
+        val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+        val audioFile = File(filesDir, "voice_${timeStamp}.m4a")
+        try {
+            recorder = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(this)
+            else @Suppress("DEPRECATION") MediaRecorder()).apply {
+                setAudioSource(MediaRecorder.AudioSource.MIC)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setOutputFile(audioFile.absolutePath)
+                prepare()
+                start()
+            }
+            audioPath = audioFile.absolutePath
+            btnRecordAudio.text = "Stop Recording"
+            Toast.makeText(this, "Recording...", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            e.printStackTrace()
+            recorder?.release()
+            recorder = null
+            Toast.makeText(this, "Could not start recording", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // Stops recording and keeps the file (throws away clips that were too short to save)
+    private fun stopRecording() {
+        try {
+            recorder?.stop()
+        } catch (e: RuntimeException) {
+            audioPath = null
+        }
+        recorder?.release()
+        recorder = null
+        btnRecordAudio.text = "Record Voice Note"
+        updateAttachmentStatus()
+    }
+
+    // Stop recording if the user leaves the screen or rotates the phone mid-recording
+    override fun onStop() {
+        super.onStop()
+        if (recorder != null) stopRecording()
     }
 
     // extension lets this copy videos ("mp4") as well as photos ("jpg")
