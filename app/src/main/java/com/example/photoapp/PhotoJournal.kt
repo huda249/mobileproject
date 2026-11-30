@@ -434,7 +434,10 @@ class PhotoJournal : AppCompatActivity() {
         } else {
             rvMemories.visibility = View.VISIBLE
             tvEmptyState.visibility = View.GONE
-            val adapter = MemoryAdapter(memoryList)
+            // Tapping a memory opens the detail screen to play its video and voice note
+            val adapter = MemoryAdapter(memoryList) { memory ->
+                startActivity(Intent(this, MemoryDetailActivity::class.java).putExtra("MEMORY_ID", memory.id))
+            }
             rvMemories.adapter = adapter
         }
     }

@@ -55,5 +55,10 @@
         <activity
             android:name=".MapsActivity"
             android:exported="false" />
+
+        <!-- Detail screen that plays a memory's video and voice note -->
+        <activity
+            android:name=".MemoryDetailActivity"
+            android:exported="false" />
     </application>
 </manifest>
