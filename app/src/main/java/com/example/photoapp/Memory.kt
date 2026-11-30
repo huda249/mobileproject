@@ -5,6 +5,8 @@ data class Memory (
     val title: String,
     val description: String,
     val imageUri: String?,
+    val videoUri: String?,
+    val audioPath: String?,
     val latitude: Double,
     val longitude: Double
 )

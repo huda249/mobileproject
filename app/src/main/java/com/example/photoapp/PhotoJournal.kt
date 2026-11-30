@@ -39,6 +39,9 @@ class PhotoJournal : AppCompatActivity() {
     private lateinit var tvEmptyState: TextView
     private var selectedImageUri: String? = null
     private var tempCameraPhotoUri: Uri? = null
+    // Attached video and voice note for the memory being created
+    private var selectedVideoUri: String? = null
+    private var audioPath: String? = null
 
     // 1. FULL-RESOLUTION CAMERA LAUNCHER
     private val takePhotoLauncher = registerForActivityResult(
@@ -169,6 +172,8 @@ class PhotoJournal : AppCompatActivity() {
                         title,
                         desc,
                         selectedImageUri,
+                        selectedVideoUri,
+                        audioPath,
                         latitude,
                         longitude
                     )
@@ -181,6 +186,9 @@ class PhotoJournal : AppCompatActivity() {
                         etDesc.error = null
                         ivMemoryPhoto.setImageResource(android.R.drawable.ic_menu_camera)
                         selectedImageUri = null
+                        // Clear the attached video and voice note for the next memory
+                        selectedVideoUri = null
+                        audioPath = null
                         loadMemories()
                     } else {
                         Toast.makeText(this, "Failed to save memory", Toast.LENGTH_SHORT).show()
