@@ -461,6 +461,11 @@ class PhotoJournal : AppCompatActivity() {
 
         // Save the link for the photo we just took with the camera
         outState.putString("TEMP_CAMERA_URI", tempCameraPhotoUri?.toString())
+
+        // Save the attached video, the video being recorded, and the voice note
+        outState.putString("SELECTED_VIDEO_URI", selectedVideoUri)
+        outState.putString("TEMP_VIDEO_URI", tempVideoUri?.toString())
+        outState.putString("AUDIO_PATH", audioPath)
     }
 
     // 2. When the screen wakes back up after flipping, get our saved links back.
@@ -480,5 +485,12 @@ class PhotoJournal : AppCompatActivity() {
         selectedImageUri?.let {
             ivMemoryPhoto.setImageURI(Uri.parse(it))
         }
+
+        // Restore the attached video and voice note, then refresh the label and video preview
+        selectedVideoUri = savedInstanceState.getString("SELECTED_VIDEO_URI")
+        savedInstanceState.getString("TEMP_VIDEO_URI")?.let { tempVideoUri = Uri.parse(it) }
+        audioPath = savedInstanceState.getString("AUDIO_PATH")
+        updateAttachmentStatus()
+        showVideoPreview()
     }
 }
