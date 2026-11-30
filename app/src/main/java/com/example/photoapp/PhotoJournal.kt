@@ -16,6 +16,7 @@ import androidx.recyclerview.widget.RecyclerView
 import android.widget.Toast
 import android.view.View
 import android.widget.TextView
+import android.widget.VideoView
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -42,6 +43,14 @@ class PhotoJournal : AppCompatActivity() {
     // Attached video and voice note for the memory being created
     private var selectedVideoUri: String? = null
     private var audioPath: String? = null
+    // Label that shows whether a video or voice note is attached
+    private lateinit var tvAttachments: TextView
+    // Where the camera app saves a video while recording
+    private var tempVideoUri: Uri? = null
+    // Camera action (photo or video) to run once camera permission is granted
+    private var afterCameraPermission: (() -> Unit)? = null
+    // Player that previews the attached video before saving
+    private lateinit var vvVideoPreview: VideoView
 
     // 1. FULL-RESOLUTION CAMERA LAUNCHER
     private val takePhotoLauncher = registerForActivityResult(
@@ -60,10 +69,12 @@ class PhotoJournal : AppCompatActivity() {
         ActivityResultContracts.RequestPermission()
     ) { isGranted: Boolean ->
         if (isGranted) {
-            launchCamera()
+            // Run whichever camera action (photo or video) asked for permission
+            afterCameraPermission?.invoke()
         } else {
             Toast.makeText(this, "Camera permission is required to take photos", Toast.LENGTH_SHORT).show()
         }
+        afterCameraPermission = null
     }
 
     // 3. GALLERY PICKER LAUNCHER (With permanent internal copy)
@@ -92,6 +103,35 @@ class PhotoJournal : AppCompatActivity() {
         }
     }
 
+    // 5. VIDEO CAMERA LAUNCHER (records a video with the camera app)
+    private val recordVideoLauncher = registerForActivityResult(
+        ActivityResultContracts.CaptureVideo()
+    ) { success: Boolean ->
+        if (success && tempVideoUri != null) {
+            selectedVideoUri = tempVideoUri.toString()
+            updateAttachmentStatus()
+            showVideoPreview()
+        } else {
+            Toast.makeText(this, "Video recording canceled", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // 6. VIDEO PICKER LAUNCHER (copies the chosen video into app storage)
+    private val pickVideoLauncher = registerForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val savedLocalUri = copyUriToInternalStorage(uri, "mp4")
+            if (savedLocalUri != null) {
+                selectedVideoUri = savedLocalUri.toString()
+                updateAttachmentStatus()
+                showVideoPreview()
+            } else {
+                Toast.makeText(this, "Failed to load selected video", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_photo_journal)
@@ -109,6 +149,11 @@ class PhotoJournal : AppCompatActivity() {
         val btnTakePhoto = findViewById<Button>(R.id.btnTakePhoto)
         val btnUploadPhoto = findViewById<Button>(R.id.btnUploadPhoto)
         val btnMap = findViewById<Button>(R.id.btnMap)
+        // Video buttons and attachment label
+        tvAttachments = findViewById(R.id.tvAttachments)
+        val btnRecordVideo = findViewById<Button>(R.id.btnRecordVideo)
+        val btnPickVideo = findViewById<Button>(R.id.btnPickVideo)
+        vvVideoPreview = findViewById(R.id.vvVideoPreview)
 
         loadMemories()
 
@@ -117,6 +162,8 @@ class PhotoJournal : AppCompatActivity() {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
                 launchCamera()
             } else {
+                // Take the photo once permission is granted
+                afterCameraPermission = { launchCamera() }
                 requestCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
             }
         }
@@ -126,6 +173,29 @@ class PhotoJournal : AppCompatActivity() {
             uploadPhotoLauncher.launch(
                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
             )
+        }
+
+        // RECORD VIDEO (Checks Runtime Camera Permission First)
+        btnRecordVideo.setOnClickListener {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                launchVideoCamera()
+            } else {
+                // Record the video once permission is granted
+                afterCameraPermission = { launchVideoCamera() }
+                requestCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            }
+        }
+
+        // PICK VIDEO (System Photo Picker, videos only)
+        btnPickVideo.setOnClickListener {
+            pickVideoLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+            )
+        }
+
+        // VIDEO PREVIEW (tap to play or pause)
+        vvVideoPreview.setOnClickListener {
+            if (vvVideoPreview.isPlaying) vvVideoPreview.pause() else vvVideoPreview.start()
         }
 
         // OPEN MAP
@@ -189,6 +259,10 @@ class PhotoJournal : AppCompatActivity() {
                         // Clear the attached video and voice note for the next memory
                         selectedVideoUri = null
                         audioPath = null
+                        updateAttachmentStatus()
+                        // Hide the video preview until the next video is attached
+                        vvVideoPreview.stopPlayback()
+                        vvVideoPreview.visibility = View.GONE
                         loadMemories()
                     } else {
                         Toast.makeText(this, "Failed to save memory", Toast.LENGTH_SHORT).show()
@@ -226,11 +300,39 @@ class PhotoJournal : AppCompatActivity() {
         }
     }
 
-    private fun copyUriToInternalStorage(uri: Uri): Uri? {
+    // Opens the camera app in video mode and saves the recording to the app's Movies folder
+    private fun launchVideoCamera() {
+        try {
+            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+            val storageDir = getExternalFilesDir(Environment.DIRECTORY_MOVIES)
+            val videoFile = File.createTempFile("VID_${timeStamp}_", ".mp4", storageDir)
+            val uri = FileProvider.getUriForFile(
+                this,
+                "${packageName}.fileprovider",
+                videoFile
+            )
+            tempVideoUri = uri
+            recordVideoLauncher.launch(uri)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            Toast.makeText(this, "Error creating video file", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // Shows the attached video in the preview player (paused on the first frame)
+    private fun showVideoPreview() {
+        val videoUri = selectedVideoUri ?: return
+        vvVideoPreview.visibility = View.VISIBLE
+        vvVideoPreview.setVideoURI(Uri.parse(videoUri))
+        vvVideoPreview.setOnPreparedListener { vvVideoPreview.seekTo(1) }
+    }
+
+    // extension lets this copy videos ("mp4") as well as photos ("jpg")
+    private fun copyUriToInternalStorage(uri: Uri, extension: String = "jpg"): Uri? {
         return try {
             val inputStream = contentResolver.openInputStream(uri)
             val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-            val file = File(filesDir, "uploaded_${timeStamp}.jpg")
+            val file = File(filesDir, "uploaded_${timeStamp}.$extension")
             val outputStream = FileOutputStream(file)
 
             inputStream?.use { input ->
@@ -256,6 +358,14 @@ class PhotoJournal : AppCompatActivity() {
             val adapter = MemoryAdapter(memoryList)
             rvMemories.adapter = adapter
         }
+    }
+
+    // Updates the label under the media buttons to show what is attached
+    private fun updateAttachmentStatus() {
+        val parts = mutableListOf<String>()
+        if (selectedVideoUri != null) parts.add("Video attached")
+        if (audioPath != null) parts.add("Voice note attached")
+        tvAttachments.text = if (parts.isEmpty()) "No video or voice note attached" else parts.joinToString(" | ")
     }
 
     // SCREEN ROTATION - Burhan
