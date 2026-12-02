@@ -31,6 +31,8 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
 
 class PhotoJournal : AppCompatActivity() {
 
@@ -56,6 +58,8 @@ class PhotoJournal : AppCompatActivity() {
     // Voice note button and the recorder (null when not recording)
     private lateinit var btnRecordAudio: Button
     private var recorder: MediaRecorder? = null
+    // Stores the save action while waiting for location permission.
+    private var pendingSave: (() -> Unit)? = null
 
     // 1. FULL-RESOLUTION CAMERA LAUNCHER
     private val takePhotoLauncher = registerForActivityResult(
@@ -99,13 +103,11 @@ class PhotoJournal : AppCompatActivity() {
 
     // 4. RUNTIME LOCATION PERMISSION LAUNCHER
     private val requestLocationPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { isGranted: Boolean ->
-        if (isGranted) {
-            Toast.makeText(this, "Location granted! Tap Save Entry again.", Toast.LENGTH_SHORT).show()
-        } else {
-            Toast.makeText(this, "Location permission denied. Saving with default coordinates (0.0, 0.0).", Toast.LENGTH_LONG).show()
-        }
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        // Continue saving even if location permission is denied.
+        pendingSave?.invoke()
+        pendingSave = null
     }
 
     // 5. VIDEO CAMERA LAUNCHER (records a video with the camera app)
@@ -256,50 +258,133 @@ class PhotoJournal : AppCompatActivity() {
                 etDesc.requestFocus()
                 return@setOnClickListener
             }
+// 3. Save the memory with or without a location.
+            btnSave.isEnabled = false
 
-            // 3. Validate Location Permission
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-                requestLocationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
-                return@setOnClickListener
-            }
+            fun saveMemory(latitude: Double, longitude: Double) {
 
-            try {
-                fusedLocationClient.lastLocation.addOnSuccessListener { location ->
-                    val latitude = location?.latitude ?: 0.0
-                    val longitude = location?.longitude ?: 0.0
+                // Save all memory information, including media attachments.
+                val inserted = dbHelper.addMemory(
+                    title,
+                    desc,
+                    selectedImageUri,
+                    selectedVideoUri,
+                    audioPath,
+                    latitude,
+                    longitude
+                )
 
-                    val inserted = dbHelper.addMemory(
-                        title,
-                        desc,
-                        selectedImageUri,
-                        selectedVideoUri,
-                        audioPath,
-                        latitude,
-                        longitude
+                if (inserted) {
+                    Toast.makeText(this, "Memory Saved!", Toast.LENGTH_SHORT).show()
+
+                    etTitle.text.clear()
+                    etDesc.text.clear()
+                    etTitle.error = null
+                    etDesc.error = null
+
+                    ivMemoryPhoto.setImageResource(
+                        android.R.drawable.ic_menu_camera
                     )
 
-                    if (inserted) {
-                        Toast.makeText(this, "Memory Saved!", Toast.LENGTH_SHORT).show()
-                        etTitle.text.clear()
-                        etDesc.text.clear()
-                        etTitle.error = null
-                        etDesc.error = null
-                        ivMemoryPhoto.setImageResource(android.R.drawable.ic_menu_camera)
-                        selectedImageUri = null
-                        // Clear the attached video and voice note for the next memory
-                        selectedVideoUri = null
-                        audioPath = null
-                        updateAttachmentStatus()
-                        // Hide the video preview until the next video is attached
-                        vvVideoPreview.stopPlayback()
-                        vvVideoPreview.visibility = View.GONE
-                        loadMemories()
-                    } else {
-                        Toast.makeText(this, "Failed to save memory", Toast.LENGTH_SHORT).show()
-                    }
+                    selectedImageUri = null
+
+                    // Clear the attached video and voice note.
+                    selectedVideoUri = null
+                    audioPath = null
+                    updateAttachmentStatus()
+
+                    // Hide the video preview.
+                    vvVideoPreview.stopPlayback()
+                    vvVideoPreview.visibility = View.GONE
+
+                    // Refresh the saved memories list.
+                    loadMemories()
+
+                } else {
+                    Toast.makeText(
+                        this,
+                        "Failed to save memory",
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
-            } catch (e: SecurityException) {
-                e.printStackTrace()
+
+                btnSave.isEnabled = true
+            }
+
+            // Retrieve the device location if permission is available.
+            fun saveWithLocation() {
+
+                val fineGranted = ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.ACCESS_FINE_LOCATION
+                ) == PackageManager.PERMISSION_GRANTED
+
+                val coarseGranted = ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                ) == PackageManager.PERMISSION_GRANTED
+
+                // Allow memories to be saved without location permission.
+                if (!fineGranted && !coarseGranted) {
+                    saveMemory(0.0, 0.0)
+                    return
+                }
+
+                val priority = if (fineGranted) {
+                    Priority.PRIORITY_HIGH_ACCURACY
+                } else {
+                    Priority.PRIORITY_BALANCED_POWER_ACCURACY
+                }
+
+                try {
+                    val cancellationToken = CancellationTokenSource()
+
+                    // Request the device's current location.
+                    fusedLocationClient.getCurrentLocation(
+                        priority,
+                        cancellationToken.token
+                    ).addOnSuccessListener { location ->
+
+                        val latitude = location?.latitude ?: 0.0
+                        val longitude = location?.longitude ?: 0.0
+
+                        saveMemory(latitude, longitude)
+
+                    }.addOnFailureListener {
+
+                        // Save without a location if retrieval fails.
+                        saveMemory(0.0, 0.0)
+                    }
+
+                } catch (e: SecurityException) {
+                    saveMemory(0.0, 0.0)
+                }
+            }
+
+// Check whether location permission has already been granted.
+            val hasFineLocation = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.ACCESS_FINE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+
+            val hasCoarseLocation = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+
+            if (hasFineLocation || hasCoarseLocation) {
+                saveWithLocation()
+            } else {
+
+                // Continue saving after the user responds to the permission request.
+                pendingSave = { saveWithLocation() }
+
+                requestLocationPermissionLauncher.launch(
+                    arrayOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                    )
+                )
             }
         }
     }
