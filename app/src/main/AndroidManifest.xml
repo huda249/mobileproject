@@ -13,6 +13,10 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+    <!-- Allows Google Maps to load map data -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <!-- Needed to record voice notes -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
@@ -25,6 +29,11 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.PhotoApp">
+
+        <!-- Google Maps API key loaded from local.properties through Gradle -->
+        <meta-data
+            android:name="com.google.android.geo.API_KEY"
+            android:value="${MAPS_API_KEY}" />
 
         <!-- FileProvider for full-resolution camera photos -->
         <provider
